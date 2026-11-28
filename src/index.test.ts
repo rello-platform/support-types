@@ -21,6 +21,8 @@ const firstMessage = {
   subject: "Cannot open my file",
   description: "The page stays blank.",
   userId: "user-1",
+  reporterEmail: "reporter@example.com",
+  spokeEmailsReporter: true,
   createdAt: "2026-11-28T21:00:00.000Z",
 };
 
@@ -92,6 +94,52 @@ test("sync request: exactly one of leadId or userId is still required", () => {
   assertRejectedFor(requestSchema().safeParse({ ...firstMessage, leadId: "lead-1" }), "userId", "both");
 });
 
+// ─── spokeEmailsReporter and reporterEmail (U0c, SA-101, SA-125) ────────────
+//
+// `spokeEmailsReporter` says who sends the acknowledgement, and nothing else: `true` the spoke, `false` the hub.
+// Every public hub reply on a synced ticket is an email from the hub, so every create must carry `reporterEmail`,
+// whatever the flag says.
+
+test("spokeEmailsReporter: a request without it is refused, naming that field", () => {
+  assertRejectedFor(requestSchema().safeParse(without(firstMessage, "spokeEmailsReporter")), "spokeEmailsReporter", "absent");
+});
+
+test("spokeEmailsReporter: only a real boolean counts", () => {
+  for (const value of ["true", "false", 1, 0, null, ""]) {
+    assertRejectedFor(requestSchema().safeParse({ ...firstMessage, spokeEmailsReporter: value }), "spokeEmailsReporter", JSON.stringify(value));
+  }
+});
+
+test("reporterEmail: a create without it is refused when the spoke sends the acknowledgement (true)", () => {
+  assertRejectedFor(requestSchema().safeParse({ ...without(firstMessage, "reporterEmail"), spokeEmailsReporter: true }), "reporterEmail", "true, no address");
+});
+
+test("reporterEmail: a create without it is refused when the hub sends the acknowledgement (false)", () => {
+  assertRejectedFor(requestSchema().safeParse({ ...without(firstMessage, "reporterEmail"), spokeEmailsReporter: false }), "reporterEmail", "false, no address");
+});
+
+test("reporterEmail: empty, malformed or null is refused with either value", () => {
+  for (const spokeEmailsReporter of [true, false]) {
+    for (const reporterEmail of ["", "   ", "not-an-email", null]) {
+      assertRejectedFor(requestSchema().safeParse({ ...firstMessage, spokeEmailsReporter, reporterEmail }), "reporterEmail", `${spokeEmailsReporter} ${JSON.stringify(reporterEmail)}`);
+    }
+  }
+});
+
+test("true and false are both accepted with an address, and both fields come through", () => {
+  for (const spokeEmailsReporter of [true, false]) {
+    const data = assertAccepted(requestSchema().safeParse({ ...firstMessage, spokeEmailsReporter }), String(spokeEmailsReporter));
+    assert.equal(data.spokeEmailsReporter, spokeEmailsReporter);
+    assert.equal(data.reporterEmail, "reporter@example.com");
+  }
+});
+
+test("a follow-up needs neither field, and keeps neither", () => {
+  const data = assertAccepted(messageSchema().safeParse({ ...followUp, spokeEmailsReporter: false, reporterEmail: "x@example.com" }), "follow-up with stray fields");
+  assert.equal("spokeEmailsReporter" in data, false);
+  assert.equal("reporterEmail" in data, false);
+});
+
 // ─── SupportSyncMessageRequestSchema — a follow-up on the same ticket ───────
 
 test("message request: a valid follow-up passes with every field intact", () => {
@@ -140,7 +188,9 @@ test("response ticketNumber still locks ^RELLO-\\d{6,}$", () => {
   const schema = pkg.SupportSyncResponseSchema as unknown as Schema;
   const response = { relloTicketId: "t1", ticketNumber: "RELLO-000001", status: "CREATED", url: "https://example.com/t1" };
   assertAccepted(schema.safeParse(response), "RELLO-000001");
-  for (const ticketNumber of ["HB-000001", "RELLO-00001", "RELLO-000001x"]) {
+  // SA-121: the number grows past six digits, and nothing may come before the prefix.
+  assertAccepted(schema.safeParse({ ...response, ticketNumber: "RELLO-1234567" }), "RELLO-1234567");
+  for (const ticketNumber of ["HB-000001", "RELLO-00001", "RELLO-000001x", "xRELLO-000001"]) {
     assertRejectedFor(schema.safeParse({ ...response, ticketNumber }), "ticketNumber", ticketNumber);
   }
 });
