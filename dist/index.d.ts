@@ -7,8 +7,10 @@
  * instead of a silent 4xx at runtime.
  *
  * Sourcing: shape is lifted verbatim from `ANSWERS.md` Q3.1 lock body (Platform
- * Admin Build, 2026-05-12). Idempotency key is `(sourceApp, externalTicketId)`
- * composite on Rello's canonical `SupportTicket` model.
+ * Admin Build, 2026-05-12). `(sourceApp, externalTicketId)` names the ticket, a
+ * composite unique on Rello's canonical `SupportTicket` model. Since v0.4.0
+ * `externalMessageId` names each message, so a spoke's second message on a
+ * ticket is never mistaken for a replay of its first (Support System SA-04).
  *
  * Permission scope: callers MUST hold `support:write` (slug `SUPPORT_WRITE` from
  * `@rello-platform/permissions`). Auth: `Authorization: Bearer rello_<key>`.
@@ -46,6 +48,7 @@ export type TicketAttachment = z.infer<typeof TicketAttachmentSchema>;
 export declare const SupportSyncRequestSchema: z.ZodEffects<z.ZodObject<{
     sourceApp: z.ZodString;
     externalTicketId: z.ZodString;
+    externalMessageId: z.ZodEffects<z.ZodString, string, string>;
     externalTicketUrl: z.ZodOptional<z.ZodString>;
     tenantId: z.ZodString;
     subject: z.ZodString;
@@ -77,6 +80,7 @@ export declare const SupportSyncRequestSchema: z.ZodEffects<z.ZodObject<{
 }, "strip", z.ZodTypeAny, {
     sourceApp: string;
     externalTicketId: string;
+    externalMessageId: string;
     tenantId: string;
     subject: string;
     description: string;
@@ -98,6 +102,7 @@ export declare const SupportSyncRequestSchema: z.ZodEffects<z.ZodObject<{
 }, {
     sourceApp: string;
     externalTicketId: string;
+    externalMessageId: string;
     tenantId: string;
     subject: string;
     description: string;
@@ -119,6 +124,7 @@ export declare const SupportSyncRequestSchema: z.ZodEffects<z.ZodObject<{
 }>, {
     sourceApp: string;
     externalTicketId: string;
+    externalMessageId: string;
     tenantId: string;
     subject: string;
     description: string;
@@ -140,6 +146,7 @@ export declare const SupportSyncRequestSchema: z.ZodEffects<z.ZodObject<{
 }, {
     sourceApp: string;
     externalTicketId: string;
+    externalMessageId: string;
     tenantId: string;
     subject: string;
     description: string;
@@ -160,6 +167,26 @@ export declare const SupportSyncRequestSchema: z.ZodEffects<z.ZodObject<{
     reporterName?: string | undefined;
 }>;
 export type SupportSyncRequest = z.infer<typeof SupportSyncRequestSchema>;
+export declare const SupportSyncMessageRequestSchema: z.ZodObject<{
+    externalTicketId: z.ZodString;
+    externalMessageId: z.ZodEffects<z.ZodString, string, string>;
+    content: z.ZodString;
+    fromEmail: z.ZodOptional<z.ZodString>;
+    createdAt: z.ZodString;
+}, "strip", z.ZodTypeAny, {
+    externalTicketId: string;
+    externalMessageId: string;
+    createdAt: string;
+    content: string;
+    fromEmail?: string | undefined;
+}, {
+    externalTicketId: string;
+    externalMessageId: string;
+    createdAt: string;
+    content: string;
+    fromEmail?: string | undefined;
+}>;
+export type SupportSyncMessageRequest = z.infer<typeof SupportSyncMessageRequestSchema>;
 export declare const SupportSyncResponseSchema: z.ZodObject<{
     relloTicketId: z.ZodString;
     ticketNumber: z.ZodString;

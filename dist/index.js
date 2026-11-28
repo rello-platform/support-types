@@ -7,8 +7,10 @@
  * instead of a silent 4xx at runtime.
  *
  * Sourcing: shape is lifted verbatim from `ANSWERS.md` Q3.1 lock body (Platform
- * Admin Build, 2026-05-12). Idempotency key is `(sourceApp, externalTicketId)`
- * composite on Rello's canonical `SupportTicket` model.
+ * Admin Build, 2026-05-12). `(sourceApp, externalTicketId)` names the ticket, a
+ * composite unique on Rello's canonical `SupportTicket` model. Since v0.4.0
+ * `externalMessageId` names each message, so a spoke's second message on a
+ * ticket is never mistaken for a replay of its first (Support System SA-04).
  *
  * Permission scope: callers MUST hold `support:write` (slug `SUPPORT_WRITE` from
  * `@rello-platform/permissions`). Auth: `Authorization: Bearer rello_<key>`.
@@ -48,10 +50,21 @@ export const TicketAttachmentSchema = z.object({
     mimeType: z.string().min(1).max(128),
     sizeBytes: z.number().int().nonnegative().max(50 * 1024 * 1024),
 });
+// ─── Message identity ───────────────────────────────────────────────────────
+// The spoke's own id for ONE message, immutable: a retry resends the same id.
+// Rello's replay key is `${sourceApp}:${externalMessageId}`. A blank id is
+// refused, but the value is never trimmed or otherwise rewritten, because two
+// different ids must not collapse into one key.
+const ExternalMessageIdSchema = z
+    .string()
+    .min(1)
+    .max(128)
+    .refine((id) => id.trim().length > 0, { message: "externalMessageId must not be blank" });
 // ─── Request — POST /api/support/sync body ──────────────────────────────────
 //
-// Idempotency key: `(sourceApp, externalTicketId)` composite. Re-POSTing the
-// same pair returns the same `relloTicketId` with `status: "UPDATED"`.
+// Opens a ticket with its first message. `(sourceApp, externalTicketId)` names
+// the ticket; `externalMessageId` names that first message. Later messages use
+// `SupportSyncMessageRequestSchema`.
 //
 // Subject of ticket: exactly one of `leadId` or `userId` MUST be present.
 // Validated via `.superRefine()` below.
@@ -67,6 +80,7 @@ export const SupportSyncRequestSchema = z
         .min(1)
         .max(128)
         .describe("Spoke's local ticket ID. Combines with `sourceApp` for server-side idempotency."),
+    externalMessageId: ExternalMessageIdSchema.describe("Spoke's immutable ID for the ticket's first message. A retry resends the same value."),
     externalTicketUrl: z.string().url().optional(),
     tenantId: z.string().min(1).max(128),
     subject: z.string().min(1).max(200),
@@ -91,6 +105,22 @@ export const SupportSyncRequestSchema = z
             path: hasLead && hasUser ? ["userId"] : ["leadId"],
         });
     }
+});
+// ─── Request — POST /api/support/sync/messages body ─────────────────────────
+//
+// One later message on a ticket the spoke has already opened. The body carries
+// no `sourceApp`: the receiver takes it from the caller's credential, then finds
+// the ticket by `(sourceApp, externalTicketId)`.
+export const SupportSyncMessageRequestSchema = z.object({
+    externalTicketId: z
+        .string()
+        .min(1)
+        .max(128)
+        .describe("Spoke's local ticket ID, the same value the ticket was opened with."),
+    externalMessageId: ExternalMessageIdSchema.describe("Spoke's immutable ID for this message. A retry resends the same value."),
+    content: z.string().min(1).max(50_000),
+    fromEmail: z.string().email().optional(),
+    createdAt: z.string().datetime({ offset: true }),
 });
 // ─── Response — POST /api/support/sync return ───────────────────────────────
 export const SupportSyncResponseSchema = z.object({

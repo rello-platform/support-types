@@ -1,6 +1,6 @@
 {
   "name": "@rello-platform/support-types",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Zod schemas + TypeScript types for the Rello platform Support Layer 1 contract (POST /api/support/sync request/response, shared by all spokes).",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
@@ -14,7 +14,8 @@
     "compile": "tsc",
     "lint": "eslint .",
     "prepublishOnly": "npm run compile",
-    "hooks": "git config core.hooksPath .husky || true"
+    "hooks": "git config core.hooksPath .husky || true",
+    "test": "tsx --test src/index.test.ts"
   },
   "dependencies": {
     "zod": "^3.23.0"
@@ -22,6 +23,7 @@
   "devDependencies": {
     "@rello-platform/eslint-config": "github:rello-platform/eslint-config#v0.4.0",
     "eslint": "^9",
+    "tsx": "^4.23.15",
     "typescript": "^5.4.0"
   },
   "repository": {

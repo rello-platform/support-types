@@ -1,0 +1,146 @@
+// Support System U0b (spec SUPPORT SYSTEM _SPEC-FEATURE.md §D2 step 1, finding SA-04): every message a spoke
+// sends carries its own immutable id. Rello's APP_SYNC receipt key is `${sourceApp}:${externalMessageId}`, so a
+// second message on one ticket is never read as a replay of the first. `(sourceApp, externalTicketId)` still
+// names the ticket; externalMessageId names the message.
+//
+// The package is imported as a namespace so a missing export fails its own tests, one by one, rather than the
+// whole file.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import * as pkg from "./index";
+
+type Issue = { path: Array<string | number>; code: string };
+type Parsed = { success: true; data: Record<string, unknown> } | { success: false; error: { issues: Issue[] } };
+type Schema = { safeParse(input: unknown): Parsed };
+
+const firstMessage = {
+  sourceApp: "home-ready",
+  externalTicketId: "hr-ticket-1",
+  externalMessageId: "hr-message-1",
+  tenantId: "tenant-1",
+  subject: "Cannot open my file",
+  description: "The page stays blank.",
+  userId: "user-1",
+  createdAt: "2026-11-28T21:00:00.000Z",
+};
+
+const followUp = {
+  externalTicketId: "hr-ticket-1",
+  externalMessageId: "hr-message-2",
+  content: "It is still blank today.",
+  fromEmail: "reporter@example.com",
+  createdAt: "2026-11-28T22:00:00.000Z",
+};
+
+const without = (source: object, key: string): Record<string, unknown> => {
+  const copy: Record<string, unknown> = { ...source };
+  delete copy[key];
+  return copy;
+};
+
+function requestSchema(): Schema {
+  return pkg.SupportSyncRequestSchema as unknown as Schema;
+}
+
+function messageSchema(): Schema {
+  const schema = (pkg as unknown as Record<string, unknown>).SupportSyncMessageRequestSchema;
+  assert.ok(schema, "SupportSyncMessageRequestSchema is not exported from the package entry");
+  return schema as Schema;
+}
+
+/** The parse failed, and the ONLY field it complains about is `field`: no other defect can satisfy this. */
+function assertRejectedFor(result: Parsed, field: string, label: string): void {
+  assert.equal(result.success, false, `${label}: expected the parse to fail`);
+  if (result.success) return;
+  assert.deepEqual([...new Set(result.error.issues.map((i) => i.path.join(".")))], [field], `${label}: failing fields`);
+}
+
+function assertAccepted(result: Parsed, label: string): Record<string, unknown> {
+  assert.equal(result.success, true, `${label}: ${result.success ? "" : JSON.stringify(result.error.issues)}`);
+  return result.success ? result.data : {};
+}
+
+// ─── SupportSyncRequestSchema — the ticket's first message ──────────────────
+
+test("sync request: without externalMessageId it fails, naming that field", () => {
+  assertRejectedFor(requestSchema().safeParse(without(firstMessage, "externalMessageId")), "externalMessageId", "missing");
+});
+
+test("sync request: with externalMessageId it passes and the id comes through", () => {
+  const data = assertAccepted(requestSchema().safeParse(firstMessage), "with id");
+  assert.equal(data.externalMessageId, "hr-message-1");
+});
+
+test("sync request: an empty or whitespace-only externalMessageId fails", () => {
+  for (const id of ["", " ", "   \t\n "]) {
+    assertRejectedFor(requestSchema().safeParse({ ...firstMessage, externalMessageId: id }), "externalMessageId", JSON.stringify(id));
+  }
+});
+
+test("sync request: externalMessageId has externalTicketId's limit, 128", () => {
+  assertAccepted(requestSchema().safeParse({ ...firstMessage, externalMessageId: "m".repeat(128) }), "128");
+  assertRejectedFor(requestSchema().safeParse({ ...firstMessage, externalMessageId: "m".repeat(129) }), "externalMessageId", "129");
+});
+
+test("sync request: the id is checked, never rewritten", () => {
+  const data = assertAccepted(requestSchema().safeParse({ ...firstMessage, externalMessageId: " padded-id " }), "padded");
+  assert.equal(data.externalMessageId, " padded-id ");
+});
+
+test("sync request: exactly one of leadId or userId is still required", () => {
+  assertRejectedFor(requestSchema().safeParse(without(firstMessage, "userId")), "leadId", "neither");
+  assertRejectedFor(requestSchema().safeParse({ ...firstMessage, leadId: "lead-1" }), "userId", "both");
+});
+
+// ─── SupportSyncMessageRequestSchema — a follow-up on the same ticket ───────
+
+test("message request: a valid follow-up passes with every field intact", () => {
+  assert.deepEqual(assertAccepted(messageSchema().safeParse(followUp), "follow-up"), followUp);
+});
+
+test("message request: fromEmail is optional, and must be an email when present", () => {
+  assertAccepted(messageSchema().safeParse(without(followUp, "fromEmail")), "no fromEmail");
+  assertRejectedFor(messageSchema().safeParse({ ...followUp, fromEmail: "not-an-email" }), "fromEmail", "bad email");
+});
+
+test("message request: an empty, whitespace-only, missing or over-long externalMessageId fails", () => {
+  for (const id of ["", "   ", "m".repeat(129)]) {
+    assertRejectedFor(messageSchema().safeParse({ ...followUp, externalMessageId: id }), "externalMessageId", `${id.length} chars`);
+  }
+  assertRejectedFor(messageSchema().safeParse(without(followUp, "externalMessageId")), "externalMessageId", "missing");
+});
+
+test("message request: a missing, empty or over-long externalTicketId fails", () => {
+  const schema = messageSchema();
+  assertRejectedFor(schema.safeParse(without(followUp, "externalTicketId")), "externalTicketId", "missing");
+  assertRejectedFor(schema.safeParse({ ...followUp, externalTicketId: "" }), "externalTicketId", "empty");
+  assertRejectedFor(schema.safeParse({ ...followUp, externalTicketId: "t".repeat(129) }), "externalTicketId", "129");
+});
+
+test("message request: a bad or missing createdAt fails; an offset datetime passes", () => {
+  const schema = messageSchema();
+  for (const createdAt of ["yesterday", "2026-11-28", "2026-11-28T22:00:00", "2026-13-40T22:00:00Z", "", 1795903200000, null]) {
+    assertRejectedFor(schema.safeParse({ ...followUp, createdAt }), "createdAt", JSON.stringify(createdAt));
+  }
+  assertRejectedFor(schema.safeParse(without(followUp, "createdAt")), "createdAt", "missing");
+  assertAccepted(schema.safeParse({ ...followUp, createdAt: "2026-11-28T15:00:00-07:00" }), "offset");
+});
+
+test("message request: content has description's limits, 1 to 50,000", () => {
+  const schema = messageSchema();
+  assertRejectedFor(schema.safeParse({ ...followUp, content: "" }), "content", "empty");
+  assertRejectedFor(schema.safeParse(without(followUp, "content")), "content", "missing");
+  assertAccepted(schema.safeParse({ ...followUp, content: "c".repeat(50_000) }), "50,000");
+  assertRejectedFor(schema.safeParse({ ...followUp, content: "c".repeat(50_001) }), "content", "50,001");
+});
+
+// ─── Unchanged ──────────────────────────────────────────────────────────────
+
+test("response ticketNumber still locks ^RELLO-\\d{6,}$", () => {
+  const schema = pkg.SupportSyncResponseSchema as unknown as Schema;
+  const response = { relloTicketId: "t1", ticketNumber: "RELLO-000001", status: "CREATED", url: "https://example.com/t1" };
+  assertAccepted(schema.safeParse(response), "RELLO-000001");
+  for (const ticketNumber of ["HB-000001", "RELLO-00001", "RELLO-000001x"]) {
+    assertRejectedFor(schema.safeParse({ ...response, ticketNumber }), "ticketNumber", ticketNumber);
+  }
+});
