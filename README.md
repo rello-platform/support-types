@@ -21,6 +21,7 @@ import { SUPPORT_WRITE } from "@rello-platform/permissions";
 const body: SupportSyncRequest = {
   sourceApp: "homeready",
   externalTicketId: localTicket.id,
+  externalMessageId: localTicket.firstMessageId, // required since v0.4.0
   externalTicketUrl: `${process.env.HR_PUBLIC_URL}/admin/support/${localTicket.id}`,
   tenantId: localTicket.tenantId,
   subject: localTicket.subject,
@@ -58,9 +59,25 @@ if (!parse.success) {
 }
 ```
 
-## Idempotency
+## Idempotency and message identity
 
-`(sourceApp, externalTicketId)` is the composite idempotency key on Rello's canonical `SupportTicket` model. Re-POSTing the same pair returns the same `relloTicketId` with `status: "UPDATED"`.
+`(sourceApp, externalTicketId)` names the ticket: it is a composite unique on Rello's canonical `SupportTicket` model.
+
+`externalMessageId` (v0.4.0) names one message. It is the spoke's own id, up to 128 characters, not blank, and never changes: a retry resends the same value. It is required on the request that opens a ticket (`SupportSyncRequestSchema`) and on every later message (`SupportSyncMessageRequestSchema`):
+
+```ts
+import { SupportSyncMessageRequestSchema, type SupportSyncMessageRequest } from "@rello-platform/support-types";
+
+const message: SupportSyncMessageRequest = {
+  externalTicketId: localTicket.id,
+  externalMessageId: localMessage.id,
+  content: localMessage.body,
+  fromEmail: localMessage.authorEmail, // optional
+  createdAt: localMessage.createdAt.toISOString(),
+};
+```
+
+The receiver side of this contract (replay keyed on `sourceApp:externalMessageId`, and `POST /api/support/sync/messages`) is adopted by Rello separately (Support System unit U3b). Publishing these schemas doesn't add the route.
 
 ## Subject of ticket — exactly one of leadId or userId
 
@@ -78,3 +95,5 @@ Callers MUST hold `support:write` (slug `SUPPORT_WRITE` from `@rello-platform/pe
 ## Versioning
 
 Semver. Minor bumps add fields backward-compatibly; major bumps rename / remove. Consumers pin to a tag (e.g. `#v0.1.0`).
+
+**Exception, v0.4.0 (pre-1.0):** `externalMessageId` is a new *required* field on `SupportSyncRequestSchema`. A caller that builds the old shape stops type-checking, and the schema rejects its body.
