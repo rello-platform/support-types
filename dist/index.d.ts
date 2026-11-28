@@ -74,8 +74,9 @@ export declare const SupportSyncRequestSchema: z.ZodEffects<z.ZodObject<{
         sizeBytes: number;
     }>, "many">>;
     metadata: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodUnknown>>;
-    reporterEmail: z.ZodOptional<z.ZodString>;
+    reporterEmail: z.ZodString;
     reporterName: z.ZodOptional<z.ZodString>;
+    spokeEmailsReporter: z.ZodBoolean;
     createdAt: z.ZodString;
 }, "strip", z.ZodTypeAny, {
     sourceApp: string;
@@ -84,6 +85,8 @@ export declare const SupportSyncRequestSchema: z.ZodEffects<z.ZodObject<{
     tenantId: string;
     subject: string;
     description: string;
+    reporterEmail: string;
+    spokeEmailsReporter: boolean;
     createdAt: string;
     externalTicketUrl?: string | undefined;
     category?: "ACCOUNT" | "LEADS" | "TECHNICAL" | "BILLING" | "FEATURE" | "OTHER" | undefined;
@@ -97,7 +100,6 @@ export declare const SupportSyncRequestSchema: z.ZodEffects<z.ZodObject<{
         sizeBytes: number;
     }[] | undefined;
     metadata?: Record<string, unknown> | undefined;
-    reporterEmail?: string | undefined;
     reporterName?: string | undefined;
 }, {
     sourceApp: string;
@@ -106,6 +108,8 @@ export declare const SupportSyncRequestSchema: z.ZodEffects<z.ZodObject<{
     tenantId: string;
     subject: string;
     description: string;
+    reporterEmail: string;
+    spokeEmailsReporter: boolean;
     createdAt: string;
     externalTicketUrl?: string | undefined;
     category?: "ACCOUNT" | "LEADS" | "TECHNICAL" | "BILLING" | "FEATURE" | "OTHER" | undefined;
@@ -119,7 +123,6 @@ export declare const SupportSyncRequestSchema: z.ZodEffects<z.ZodObject<{
         sizeBytes: number;
     }[] | undefined;
     metadata?: Record<string, unknown> | undefined;
-    reporterEmail?: string | undefined;
     reporterName?: string | undefined;
 }>, {
     sourceApp: string;
@@ -128,6 +131,8 @@ export declare const SupportSyncRequestSchema: z.ZodEffects<z.ZodObject<{
     tenantId: string;
     subject: string;
     description: string;
+    reporterEmail: string;
+    spokeEmailsReporter: boolean;
     createdAt: string;
     externalTicketUrl?: string | undefined;
     category?: "ACCOUNT" | "LEADS" | "TECHNICAL" | "BILLING" | "FEATURE" | "OTHER" | undefined;
@@ -141,7 +146,6 @@ export declare const SupportSyncRequestSchema: z.ZodEffects<z.ZodObject<{
         sizeBytes: number;
     }[] | undefined;
     metadata?: Record<string, unknown> | undefined;
-    reporterEmail?: string | undefined;
     reporterName?: string | undefined;
 }, {
     sourceApp: string;
@@ -150,6 +154,8 @@ export declare const SupportSyncRequestSchema: z.ZodEffects<z.ZodObject<{
     tenantId: string;
     subject: string;
     description: string;
+    reporterEmail: string;
+    spokeEmailsReporter: boolean;
     createdAt: string;
     externalTicketUrl?: string | undefined;
     category?: "ACCOUNT" | "LEADS" | "TECHNICAL" | "BILLING" | "FEATURE" | "OTHER" | undefined;
@@ -163,7 +169,6 @@ export declare const SupportSyncRequestSchema: z.ZodEffects<z.ZodObject<{
         sizeBytes: number;
     }[] | undefined;
     metadata?: Record<string, unknown> | undefined;
-    reporterEmail?: string | undefined;
     reporterName?: string | undefined;
 }>;
 export type SupportSyncRequest = z.infer<typeof SupportSyncRequestSchema>;

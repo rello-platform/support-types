@@ -31,6 +31,7 @@ const body: SupportSyncRequest = {
   metadata: { page: req.headers.referer },
   reporterEmail: req.user.email,
   reporterName: req.user.name,
+  spokeEmailsReporter: true, // required since v0.5.0, as is reporterEmail; see "Reporter email and the acknowledgement"
   createdAt: localTicket.createdAt.toISOString(),
 };
 
@@ -79,9 +80,22 @@ const message: SupportSyncMessageRequest = {
 
 The receiver side of this contract (replay keyed on `sourceApp:externalMessageId`, and `POST /api/support/sync/messages`) is adopted by Rello separately (Support System unit U3b). Publishing these schemas doesn't add the route.
 
-## Subject of ticket — exactly one of leadId or userId
+## Reporter email and the acknowledgement
 
-`leadId` *or* `userId`. Validated server-side via `.superRefine()` on the schema. Tickets are either *about* a lead (customer-facing issue) or *from* a user (admin/agent issue). Both-or-neither rejected with 400.
+Since v0.5.0, two fields on `SupportSyncRequestSchema`, the request that opens a ticket, are required:
+
+- `reporterEmail`: every public reply the hub makes on a synced ticket is an email to this address.
+- `spokeEmailsReporter` (boolean): who sends the acknowledgement, and nothing else. `true`: the spoke sends it. `false`: the hub sends it.
+
+Follow-up messages carry neither. Rello adopts the receiver side separately (Support System unit U3b); publishing these schemas sends no email.
+
+## Subject of ticket — exactly one of leadId or userId, with one exception
+
+`leadId` *or* `userId`. Validated server-side via `.superRefine()` on the schema. Tickets are either *about* a lead (customer-facing issue) or *from* a user (admin/agent issue). Both is rejected with 400, and so is neither, except as below.
+
+**Platform-tenant exception (v0.5.0).** A request may carry neither only when `tenantId` is `PLATFORM_TENANT_ID` (from `@rello-platform/slugs`) and `reporterEmail` is set. This is for a spoke with no real tenant to send; import the constant, don't type its value. The match is exact. A receiver on an earlier version refuses such a request.
+
+`@rello-platform/slugs` is a runtime dependency since v0.5.0, for that constant.
 
 ## Permission scope
 
@@ -96,4 +110,4 @@ Callers MUST hold `support:write` (slug `SUPPORT_WRITE` from `@rello-platform/pe
 
 Semver. Minor bumps add fields backward-compatibly; major bumps rename / remove. Consumers pin to a tag (e.g. `#v0.1.0`).
 
-**Exception, v0.4.0 (pre-1.0):** `externalMessageId` is a new *required* field on `SupportSyncRequestSchema`. A caller that builds the old shape stops type-checking, and the schema rejects its body.
+**Exceptions (pre-1.0):** on `SupportSyncRequestSchema`, v0.4.0 added the *required* field `externalMessageId`; v0.5.0 adds the required field `spokeEmailsReporter` and makes `reporterEmail`, optional until then, required. A caller that builds the old shape stops type-checking, and the schema rejects its body.
