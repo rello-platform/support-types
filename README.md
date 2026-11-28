@@ -89,9 +89,13 @@ Since v0.5.0, two fields on `SupportSyncRequestSchema`, the request that opens a
 
 Follow-up messages carry neither. Rello adopts the receiver side separately (Support System unit U3b); publishing these schemas sends no email.
 
-## Subject of ticket — exactly one of leadId or userId
+## Subject of ticket — exactly one of leadId or userId, with one exception
 
-`leadId` *or* `userId`. Validated server-side via `.superRefine()` on the schema. Tickets are either *about* a lead (customer-facing issue) or *from* a user (admin/agent issue). Both-or-neither rejected with 400.
+`leadId` *or* `userId`. Validated server-side via `.superRefine()` on the schema. Tickets are either *about* a lead (customer-facing issue) or *from* a user (admin/agent issue). Both is rejected with 400, and so is neither, except as below.
+
+**Platform-tenant exception (v0.5.0).** A request may carry neither only when `tenantId` is `PLATFORM_TENANT_ID` (from `@rello-platform/slugs`) and `reporterEmail` is set. This is for a spoke with no real tenant to send; import the constant, don't type its value. The match is exact. A receiver on an earlier version refuses such a request.
+
+`@rello-platform/slugs` is a runtime dependency since v0.5.0, for that constant.
 
 ## Permission scope
 

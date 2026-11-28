@@ -7,6 +7,7 @@
 // whole file.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { PLATFORM_TENANT_ID } from "@rello-platform/slugs";
 import * as pkg from "./index";
 
 type Issue = { path: Array<string | number>; code: string };
@@ -192,5 +193,57 @@ test("response ticketNumber still locks ^RELLO-\\d{6,}$", () => {
   assertAccepted(schema.safeParse({ ...response, ticketNumber: "RELLO-1234567" }), "RELLO-1234567");
   for (const ticketNumber of ["HB-000001", "RELLO-00001", "RELLO-000001x", "xRELLO-000001"]) {
     assertRejectedFor(schema.safeParse({ ...response, ticketNumber }), "ticketNumber", ticketNumber);
+  }
+});
+
+// ─── The platform-tenant subject exception (U0c (a)) ────────────────────────
+//
+// A ticket normally names exactly one subject, `leadId` or `userId`. A spoke with no real tenant files under
+// `PLATFORM_TENANT_ID` (PreQual-Pro, spec U12c) and may name neither: the reporter's address identifies who asked.
+// The id comes from `@rello-platform/slugs`, never typed here.
+
+const neither = {
+  sourceApp: "example-app", externalTicketId: "t1", externalMessageId: "m1", subject: "s", description: "d",
+  spokeEmailsReporter: false, reporterEmail: "reporter@example.com", createdAt: "2026-11-28T21:00:00.000Z",
+};
+const failingFields = (input: unknown): string[] => {
+  const r = requestSchema().safeParse(input);
+  return r.success ? [] : [...new Set(r.error.issues.map((i) => i.path.join(".")))];
+};
+
+test("(a) accept: platform tenant, reporterEmail, neither leadId nor userId", () => {
+  assert.deepEqual(failingFields({ ...neither, tenantId: PLATFORM_TENANT_ID }), []);
+});
+
+test("(a) refuse: platform tenant with neither id and no reporterEmail", () => {
+  // reporterEmail is required on every create (amendment 038), so the field itself refuses it.
+  const { reporterEmail: _drop, ...noAddress } = neither;
+  for (const spokeEmailsReporter of [true, false]) {
+    assert.ok(failingFields({ ...noAddress, spokeEmailsReporter, tenantId: PLATFORM_TENANT_ID }).includes("reporterEmail"), `flag ${spokeEmailsReporter}`);
+  }
+});
+
+test("(a) accept: the platform exception holds for either spokeEmailsReporter value", () => {
+  for (const spokeEmailsReporter of [true, false]) {
+    assert.deepEqual(failingFields({ ...neither, spokeEmailsReporter, tenantId: PLATFORM_TENANT_ID }), [], `flag ${spokeEmailsReporter}`);
+  }
+});
+
+test("(a) refuse: any other tenant with neither id, near-misses included", () => {
+  for (const tenantId of ["tenant-1", `${PLATFORM_TENANT_ID} `, PLATFORM_TENANT_ID.toUpperCase(), `${PLATFORM_TENANT_ID}x`]) {
+    assert.deepEqual(failingFields({ ...neither, tenantId }), ["leadId"], JSON.stringify(tenantId));
+  }
+});
+
+test("(a) refuse: both ids, for the platform tenant and any other", () => {
+  for (const tenantId of [PLATFORM_TENANT_ID, "tenant-1"]) {
+    assert.deepEqual(failingFields({ ...neither, tenantId, leadId: "l1", userId: "u1" }), ["userId"], tenantId);
+  }
+});
+
+test("(a) unchanged: exactly one id is accepted, for the platform tenant and any other", () => {
+  for (const tenantId of [PLATFORM_TENANT_ID, "tenant-1"]) {
+    assert.deepEqual(failingFields({ ...neither, tenantId, leadId: "l1" }), [], `${tenantId} lead`);
+    assert.deepEqual(failingFields({ ...neither, tenantId, userId: "u1" }), [], `${tenantId} user`);
   }
 });

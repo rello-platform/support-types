@@ -19,6 +19,7 @@
  * Rello's side. Spokes MAY pass them as hints; Rello is authoritative.
  */
 
+import { PLATFORM_TENANT_ID } from "@rello-platform/slugs";
 import { z } from "zod";
 
 // ─── Enums ──────────────────────────────────────────────────────────────────
@@ -83,8 +84,10 @@ const ExternalMessageIdSchema = z
 // the ticket; `externalMessageId` names that first message. Later messages use
 // `SupportSyncMessageRequestSchema`.
 //
-// Subject of ticket: exactly one of `leadId` or `userId` MUST be present.
-// Validated via `.superRefine()` below.
+// Subject of ticket: exactly one of `leadId` or `userId` MUST be present, with
+// one exception: a request whose `tenantId` is `PLATFORM_TENANT_ID` and that has
+// a `reporterEmail` may carry neither (a spoke with no real tenant has no lead or
+// user to name). Both is always refused. Validated via `.superRefine()` below.
 //
 // Reporter email: every create carries `reporterEmail`, because the hub emails
 // every public reply on a synced ticket to it. `spokeEmailsReporter` decides one
@@ -135,7 +138,9 @@ export const SupportSyncRequestSchema = z
   .superRefine((data, ctx) => {
     const hasLead = typeof data.leadId === "string" && data.leadId.length > 0;
     const hasUser = typeof data.userId === "string" && data.userId.length > 0;
-    if (hasLead === hasUser) {
+    const platformSubject =
+      !hasLead && !hasUser && data.tenantId === PLATFORM_TENANT_ID && Boolean(data.reporterEmail);
+    if (hasLead === hasUser && !platformSubject) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         message: "Exactly one of `leadId` or `userId` must be provided",
