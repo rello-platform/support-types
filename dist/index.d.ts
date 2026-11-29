@@ -210,8 +210,9 @@ export declare const SupportSyncResponseSchema: z.ZodObject<{
 }>;
 export type SupportSyncResponse = z.infer<typeof SupportSyncResponseSchema>;
 /**
- * Format the platform-global ticket number from the canonical sequence.
- * Rello mints these; spokes never derive them.
+ * Format a NEW ticket's platform-global number from the canonical sequence.
+ * Rello mints these; spokes never derive them. Don't rebuild an existing
+ * ticket's number with this: an earlier ticket is stored as `RELLO-…`.
  */
 export declare function formatTicketNumber(sequence: number): string;
 /**

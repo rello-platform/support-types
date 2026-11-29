@@ -177,7 +177,8 @@ export type SupportSyncMessageRequest = z.infer<typeof SupportSyncMessageRequest
 
 export const SupportSyncResponseSchema = z.object({
   relloTicketId: z.string().min(1),
-  ticketNumber: z.string().regex(/^RELLO-\d{6,}$/),
+  // New tickets are numbered RALLY-; tickets numbered earlier stay RELLO- and are never rewritten.
+  ticketNumber: z.string().regex(/^(RELLO|RALLY)-\d{6,}$/),
   status: z.enum(["CREATED", "UPDATED"]),
   url: z.string().url(),
 });
@@ -186,14 +187,15 @@ export type SupportSyncResponse = z.infer<typeof SupportSyncResponseSchema>;
 // ─── Helpers ────────────────────────────────────────────────────────────────
 
 /**
- * Format the platform-global ticket number from the canonical sequence.
- * Rello mints these; spokes never derive them.
+ * Format a NEW ticket's platform-global number from the canonical sequence.
+ * Rello mints these; spokes never derive them. Don't rebuild an existing
+ * ticket's number with this: an earlier ticket is stored as `RELLO-…`.
  */
 export function formatTicketNumber(sequence: number): string {
   if (!Number.isInteger(sequence) || sequence < 1) {
     throw new Error(`formatTicketNumber: sequence must be a positive integer (got ${sequence})`);
   }
-  return `RELLO-${String(sequence).padStart(6, "0")}`;
+  return `RALLY-${String(sequence).padStart(6, "0")}`;
 }
 
 /**
