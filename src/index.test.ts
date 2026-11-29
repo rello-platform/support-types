@@ -185,14 +185,59 @@ test("message request: content has description's limits, 1 to 50,000", () => {
 
 // ─── Unchanged ──────────────────────────────────────────────────────────────
 
-test("response ticketNumber still locks ^RELLO-\\d{6,}$", () => {
-  const schema = pkg.SupportSyncResponseSchema as unknown as Schema;
-  const response = { relloTicketId: "t1", ticketNumber: "RELLO-000001", status: "CREATED", url: "https://example.com/t1" };
-  assertAccepted(schema.safeParse(response), "RELLO-000001");
-  // SA-121: the number grows past six digits, and nothing may come before the prefix.
-  assertAccepted(schema.safeParse({ ...response, ticketNumber: "RELLO-1234567" }), "RELLO-1234567");
-  for (const ticketNumber of ["HB-000001", "RELLO-00001", "RELLO-000001x", "xRELLO-000001"]) {
-    assertRejectedFor(schema.safeParse({ ...response, ticketNumber }), "ticketNumber", ticketNumber);
+// ─── The ticket number (v0.5.1) ─────────────────────────────────────────────
+//
+// New tickets are numbered `RALLY-NNNNNN`; tickets numbered earlier stay `RELLO-NNNNNN` and are never rewritten
+// (Rallyroo ruling, 2026-11-29), so a reply from the hub may carry either prefix.
+
+const ticketResponse = { relloTicketId: "t1", status: "CREATED", url: "https://example.com/t1" };
+
+function responseSchema(): Schema {
+  return pkg.SupportSyncResponseSchema as unknown as Schema;
+}
+
+function assertTicketNumberAccepted(ticketNumber: string): void {
+  assertAccepted(responseSchema().safeParse({ ...ticketResponse, ticketNumber }), ticketNumber);
+}
+
+function assertTicketNumberRefused(ticketNumber: string): void {
+  assertRejectedFor(responseSchema().safeParse({ ...ticketResponse, ticketNumber }), "ticketNumber", ticketNumber);
+}
+
+// SA-121: the number grows past six digits.
+test("response ticketNumber accepts RALLY- with six and seven digits", () => {
+  assertTicketNumberAccepted("RALLY-000001");
+  assertTicketNumberAccepted("RALLY-1234567");
+});
+
+test("response ticketNumber still accepts RELLO- with six and seven digits", () => {
+  assertTicketNumberAccepted("RELLO-000001");
+  assertTicketNumberAccepted("RELLO-1234567");
+});
+
+// SA-121: nothing may come before the prefix, or after the digits.
+test("response ticketNumber refuses anything before either prefix", () => {
+  assertTicketNumberRefused("xRALLY-000001");
+  assertTicketNumberRefused("xRELLO-000001");
+});
+
+test("response ticketNumber refuses anything after the digits, for either prefix", () => {
+  assertTicketNumberRefused("RALLY-000001x");
+  assertTicketNumberRefused("RELLO-000001x");
+});
+
+test("response ticketNumber refuses five digits, another case, and any other prefix", () => {
+  for (const ticketNumber of ["RALLY-00001", "RELLO-00001", "rally-000001", "RALLYX-000001", "HB-000001"]) {
+    assertTicketNumberRefused(ticketNumber);
+  }
+});
+
+test("formatTicketNumber builds a new ticket's RALLY- number, and the response schema accepts it", () => {
+  assert.equal(pkg.formatTicketNumber(1), "RALLY-000001");
+  assert.equal(pkg.formatTicketNumber(1234567), "RALLY-1234567");
+  assertTicketNumberAccepted(pkg.formatTicketNumber(1));
+  for (const sequence of [0, -1, 1.5, Number.NaN]) {
+    assert.throws(() => pkg.formatTicketNumber(sequence), /positive integer/, String(sequence));
   }
 });
 
