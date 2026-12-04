@@ -241,6 +241,150 @@ test("formatTicketNumber builds a new ticket's RALLY- number, and the response s
   }
 });
 
+// ─── The stored ticket number and its sequence (v0.6.0, Support PFP bubble Unit 1) ─────────────────────────────
+//
+// One pattern, shared by the response schema and the exported helpers, so the help bubble reads "#10" from a
+// stored `RALLY-000010` without its own copy of the parser. Same behaviour as Rello's src/lib/support/ticket-ref.ts.
+// Nothing here writes a brand name: that rendering stays in Rello.
+
+type TicketHelpers = {
+  STORED_TICKET_NUMBER_RE: RegExp;
+  isStoredTicketNumber(input: unknown): boolean;
+  ticketSequence(input: unknown): number | null;
+};
+
+function helpers(): TicketHelpers {
+  return pkg as unknown as TicketHelpers;
+}
+
+test("ticketSequence: both prefixes give the sequence integer, six digits and seven or more", () => {
+  const { ticketSequence } = helpers();
+  assert.equal(ticketSequence("RALLY-000010"), 10);
+  assert.equal(ticketSequence("RELLO-000010"), 10);
+  assert.equal(ticketSequence("RALLY-000001"), 1);
+  assert.equal(ticketSequence("RELLO-1234567"), 1234567);
+  assert.equal(ticketSequence("RALLY-12345678"), 12345678);
+});
+
+test("ticketSequence: leading zeros are not read as octal or kept", () => {
+  assert.equal(helpers().ticketSequence("RALLY-000100"), 100);
+  assert.equal(helpers().ticketSequence("RALLY-000000"), 0);
+});
+
+test("ticketSequence: null for an empty string, a lowercase prefix, five digits, trailing or leading space", () => {
+  const { ticketSequence } = helpers();
+  for (const input of ["", "rally-000010", "Rally-000010", "RALLY-00010", "RELLO-00010", "RALLY-000010 ", " RALLY-000010", "RALLY-000010\n"]) {
+    assert.equal(ticketSequence(input), null, JSON.stringify(input));
+  }
+});
+
+test("ticketSequence: null for any other prefix, a missing dash, a sign, a decimal or text around the number", () => {
+  const { ticketSequence } = helpers();
+  for (const input of ["HB-000010", "RALLYX-000010", "xRALLY-000010", "RALLY000010", "RALLY--000010", "RALLY-+00010", "RALLY-00001.5", "RALLY-000010x", "#10", "10"]) {
+    assert.equal(ticketSequence(input), null, input);
+  }
+});
+
+test("ticketSequence: null for a number past Number.MAX_SAFE_INTEGER, the safe maximum itself still counts", () => {
+  const { ticketSequence } = helpers();
+  assert.equal(ticketSequence(`RALLY-${Number.MAX_SAFE_INTEGER}`), Number.MAX_SAFE_INTEGER);
+  assert.equal(ticketSequence(`RALLY-${BigInt(Number.MAX_SAFE_INTEGER) + 1n}`), null);
+  assert.equal(ticketSequence("RELLO-99999999999999999999"), null);
+});
+
+test("ticketSequence: a non-string from a JS caller is null, never a throw", () => {
+  const { ticketSequence } = helpers();
+  for (const input of [undefined, null, 10, 0, Number.NaN, true, {}, [], ["RALLY-000010"], () => "RALLY-000010", Symbol("x"), 10n]) {
+    assert.doesNotThrow(() => ticketSequence(input), String(typeof input));
+    assert.equal(ticketSequence(input), null, String(typeof input));
+  }
+  // An object whose toString looks like a ticket number is still not a string.
+  assert.equal(ticketSequence({ toString: () => "RALLY-000010" }), null);
+});
+
+test("isStoredTicketNumber: true for both prefixes, false for every ticketSequence null case", () => {
+  const { isStoredTicketNumber } = helpers();
+  for (const input of ["RALLY-000010", "RELLO-000010", "RALLY-1234567", "RELLO-000001"]) {
+    assert.equal(isStoredTicketNumber(input), true, input);
+  }
+  for (const input of ["", "rally-000010", "RALLY-00010", "RALLY-000010 ", "HB-000010", "xRELLO-000010"]) {
+    assert.equal(isStoredTicketNumber(input), false, JSON.stringify(input));
+  }
+});
+
+test("isStoredTicketNumber: a non-string is false, never a throw", () => {
+  const { isStoredTicketNumber } = helpers();
+  for (const input of [undefined, null, 10, {}, [], Symbol("x")]) {
+    assert.doesNotThrow(() => isStoredTicketNumber(input), String(typeof input));
+    assert.equal(isStoredTicketNumber(input), false, String(typeof input));
+  }
+});
+
+test("isStoredTicketNumber: true for a number ticketSequence cannot read (past the safe integer)", () => {
+  // It is a stored number by shape; only the integer is unsafe. The two answers are allowed to differ here.
+  assert.equal(helpers().isStoredTicketNumber("RELLO-99999999999999999999"), true);
+});
+
+test("STORED_TICKET_NUMBER_RE: anchored, both prefixes, six or more digits, the digits captured, no global or sticky flag", () => {
+  const { STORED_TICKET_NUMBER_RE: re } = helpers();
+  assert.ok(re instanceof RegExp);
+  assert.equal(re.global, false, "a global RegExp keeps lastIndex between calls");
+  assert.equal(re.sticky, false);
+  assert.equal(re.source, "^(RELLO|RALLY)-(\\d{6,})$");
+  const m = re.exec("RALLY-000010");
+  assert.ok(m);
+  assert.equal(m[1], "RALLY");
+  assert.equal(m[2], "000010");
+});
+
+test("STORED_TICKET_NUMBER_RE: repeat calls on the same RegExp give the same answer (no lastIndex state)", () => {
+  const { STORED_TICKET_NUMBER_RE: re, isStoredTicketNumber, ticketSequence } = helpers();
+  for (let i = 0; i < 4; i += 1) {
+    assert.equal(re.test("RALLY-000010"), true, `test #${i}`);
+    assert.equal(re.lastIndex, 0, `lastIndex after test #${i}`);
+    assert.equal(isStoredTicketNumber("RELLO-000011"), true, `isStoredTicketNumber #${i}`);
+    assert.equal(ticketSequence("RALLY-000010"), 10, `ticketSequence #${i}`);
+    assert.equal(ticketSequence("RALLY-000010"), 10, `ticketSequence repeat #${i}`);
+  }
+  // A miss in between does not poison the next hit.
+  assert.equal(ticketSequence("nope"), null);
+  assert.equal(ticketSequence("RALLY-000010"), 10);
+});
+
+test("one source of truth: the schema and the helpers agree on a corpus, for every input", () => {
+  const { isStoredTicketNumber } = helpers();
+  const corpus = [
+    "RALLY-000001", "RELLO-000001", "RALLY-1234567", "RELLO-1234567", "RALLY-99999999999999999999",
+    "", "rally-000001", "RALLY-00001", "RELLO-00001", "RALLY-000001 ", " RALLY-000001", "RALLY-000001\n",
+    "xRALLY-000001", "RALLY-000001x", "RALLYX-000001", "HB-000001", "RALLY000001", "RALLY-0000a1",
+  ];
+  for (const input of corpus) {
+    const schemaAccepts = responseSchema().safeParse({ ...ticketResponse, ticketNumber: input }).success;
+    assert.equal(schemaAccepts, isStoredTicketNumber(input), JSON.stringify(input));
+  }
+});
+
+test("the response schema still accepts both prefixes and refuses others, after the shared pattern", () => {
+  assertTicketNumberAccepted("RALLY-000010");
+  assertTicketNumberAccepted("RELLO-000010");
+  for (const ticketNumber of ["HB-000010", "rally-000010", "RALLY-00010", "RALLY-000010 "]) {
+    assertTicketNumberRefused(ticketNumber);
+  }
+});
+
+test("a ticket number the package mints reads back as its own sequence", () => {
+  for (const sequence of [1, 10, 999999, 1234567]) {
+    assert.equal(helpers().ticketSequence(pkg.formatTicketNumber(sequence)), sequence);
+  }
+});
+
+test("no brand rendering is exported: customerTicketRef and any 'Rallyroo' writer stay in Rello", () => {
+  assert.equal("customerTicketRef" in pkg, false);
+  for (const key of Object.keys(pkg)) {
+    assert.ok(!/ticketref|brand/i.test(key), key);
+  }
+});
+
 // ─── The platform-tenant subject exception (U0c (a)) ────────────────────────
 //
 // A ticket normally names exactly one subject, `leadId` or `userId`. A spoke with no real tenant files under
