@@ -192,6 +192,15 @@ export declare const SupportSyncMessageRequestSchema: z.ZodObject<{
     fromEmail?: string | undefined;
 }>;
 export type SupportSyncMessageRequest = z.infer<typeof SupportSyncMessageRequestSchema>;
+/**
+ * Every stored ticket number, either prefix: `^(RELLO|RALLY)-(\d{6,})$`. Group 1 is the prefix, group 2 the digits.
+ * `SupportSyncResponseSchema.ticketNumber` and the helpers below share this one pattern. Same match set as Rello's
+ * `STORED_TICKET_NUMBER_RE` (src/lib/support/ticket-ref.ts).
+ *
+ * Never add the `g` or `y` flag: a global RegExp keeps `lastIndex` between `.test()` calls and answers differently
+ * the second time. Treat it as read-only.
+ */
+export declare const STORED_TICKET_NUMBER_RE: RegExp;
 export declare const SupportSyncResponseSchema: z.ZodObject<{
     relloTicketId: z.ZodString;
     ticketNumber: z.ZodString;
@@ -215,6 +224,17 @@ export type SupportSyncResponse = z.infer<typeof SupportSyncResponseSchema>;
  * ticket's number with this: an earlier ticket is stored as `RELLO-…`.
  */
 export declare function formatTicketNumber(sequence: number): string;
+/**
+ * True when `ticketNumber` is a stored ticket number (`RELLO-NNNNNN` or `RALLY-NNNNNN`, six or more digits).
+ * Anything that is not a string is false, never a throw.
+ */
+export declare function isStoredTicketNumber(ticketNumber: string): boolean;
+/**
+ * The sequence integer of a stored ticket number (`RALLY-000010` → 10); null when it is not one, when the integer
+ * is past `Number.MAX_SAFE_INTEGER`, or when the input is not a string. Never throws. Writes no brand name: the
+ * customer-facing reference stays in Rello.
+ */
+export declare function ticketSequence(ticketNumber: string): number | null;
 /**
  * Idempotency key shape used as a composite unique constraint on
  * `SupportTicket(sourceApp, externalTicketId)` in Rello's Prisma schema.
