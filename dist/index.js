@@ -136,11 +136,21 @@ export const SupportSyncMessageRequestSchema = z.object({
     fromEmail: z.string().email().optional(),
     createdAt: z.string().datetime({ offset: true }),
 });
+// ─── Stored ticket number (v0.6.0) ──────────────────────────────────────────
+/**
+ * Every stored ticket number, either prefix: `^(RELLO|RALLY)-(\d{6,})$`. Group 1 is the prefix, group 2 the digits.
+ * `SupportSyncResponseSchema.ticketNumber` and the helpers below share this one pattern. Same match set as Rello's
+ * `STORED_TICKET_NUMBER_RE` (src/lib/support/ticket-ref.ts).
+ *
+ * Never add the `g` or `y` flag: a global RegExp keeps `lastIndex` between `.test()` calls and answers differently
+ * the second time. Treat it as read-only.
+ */
+export const STORED_TICKET_NUMBER_RE = /^(RELLO|RALLY)-(\d{6,})$/;
 // ─── Response — POST /api/support/sync return ───────────────────────────────
 export const SupportSyncResponseSchema = z.object({
     relloTicketId: z.string().min(1),
     // New tickets are numbered RALLY-; tickets numbered earlier stay RELLO- and are never rewritten.
-    ticketNumber: z.string().regex(/^(RELLO|RALLY)-\d{6,}$/),
+    ticketNumber: z.string().regex(STORED_TICKET_NUMBER_RE),
     status: z.enum(["CREATED", "UPDATED"]),
     url: z.string().url(),
 });
@@ -155,4 +165,27 @@ export function formatTicketNumber(sequence) {
         throw new Error(`formatTicketNumber: sequence must be a positive integer (got ${sequence})`);
     }
     return `RALLY-${String(sequence).padStart(6, "0")}`;
+}
+/**
+ * True when `ticketNumber` is a stored ticket number (`RELLO-NNNNNN` or `RALLY-NNNNNN`, six or more digits).
+ * Anything that is not a string is false, never a throw.
+ */
+export function isStoredTicketNumber(ticketNumber) {
+    if (typeof ticketNumber !== "string")
+        return false;
+    return STORED_TICKET_NUMBER_RE.test(ticketNumber);
+}
+/**
+ * The sequence integer of a stored ticket number (`RALLY-000010` → 10); null when it is not one, when the integer
+ * is past `Number.MAX_SAFE_INTEGER`, or when the input is not a string. Never throws. Writes no brand name: the
+ * customer-facing reference stays in Rello.
+ */
+export function ticketSequence(ticketNumber) {
+    if (typeof ticketNumber !== "string")
+        return null;
+    const match = STORED_TICKET_NUMBER_RE.exec(ticketNumber);
+    if (!match)
+        return null;
+    const sequence = Number(match[2]);
+    return Number.isSafeInteger(sequence) ? sequence : null;
 }

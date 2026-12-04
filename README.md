@@ -97,6 +97,19 @@ Follow-up messages carry neither. Rello adopts the receiver side separately (Sup
 
 `@rello-platform/slugs` is a runtime dependency since v0.5.0, for that constant.
 
+## Reading a stored ticket number (v0.6.0)
+
+A stored ticket number is `RELLO-NNNNNN` (minted before the rename) or `RALLY-NNNNNN` (after), six or more digits. `ticketSequence` returns the integer, or `null` for anything else, so a help bubble can show `#10` without its own parser:
+
+```ts
+import { ticketSequence, isStoredTicketNumber, STORED_TICKET_NUMBER_RE } from "@rello-platform/support-types";
+
+ticketSequence("RALLY-000010"); // 10
+ticketSequence("rally-000010"); // null: not a stored number, so show no reference
+```
+
+`STORED_TICKET_NUMBER_RE` is the one pattern: `SupportSyncResponseSchema.ticketNumber` uses it too. Its group 1 is the prefix and group 2 the digits. It carries no `g` flag, so it holds no `lastIndex` state; keep it that way. These helpers never write a brand name: the customer-facing wording stays with the caller.
+
 ## Permission scope
 
 Callers MUST hold `support:write` (slug `SUPPORT_WRITE` from `@rello-platform/permissions`). The auth header is `Authorization: Bearer rello_<ApiKey>`.
